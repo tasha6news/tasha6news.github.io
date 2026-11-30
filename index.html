@@ -93,6 +93,8 @@
   select:focus { outline: none; border-color: #1394CF; }
   .seat-name { font: 800 clamp(38px, 6vw, 64px)/.95 var(--sans); text-transform: uppercase; letter-spacing: .5px; }
   .seat-line { font: 500 clamp(18px, 2.4vw, 26px)/1.2 var(--cond); text-transform: uppercase; margin-top: 6px; }
+  .seat-upd { font: 600 15px/1.2 var(--cond); text-transform: uppercase; letter-spacing: 1px; color: var(--muted); margin-top: 6px; }
+  .seat-upd:empty { display: none; }
   .call { display: inline-flex; align-items: center; gap: 10px; margin-top: 14px; border-radius: 10px; padding: 8px 14px; color: #fff; font: 800 18px/1 var(--sans); text-transform: uppercase; letter-spacing: .5px; }
   .call small { font: 600 15px var(--cond); letter-spacing: 1px; opacity: .9; }
   .call.none { background: var(--row); color: var(--muted); }
@@ -186,6 +188,7 @@
       <div>
         <div class="seat-name" id="s-name">–</div>
         <div class="seat-line" id="s-line"></div>
+        <div class="seat-upd" id="s-upd"></div>
       </div>
       <div class="pick"><label for="seat">Choose a seat</label><select id="seat"><option>Loading…</option></select></div>
     </div>
@@ -211,7 +214,7 @@ const PARTIES = ['Labor', 'Liberals', 'Nationals', 'Greens', 'One Nation', 'Vict
   'Citizens Party', 'Democrats', 'Democratic Labour', 'Free Palestine', 'Climate Action Now',
   "I'm Voting to Avoid the Fine", 'Safety Victoria'];
 const N = PARTIES.length;
-const COL = { seat: 0, inc: 1, call: 2, prim: 3, tcp: 3 + N, counted: 3 + 2 * N, tcpCounted: 4 + 2 * N };
+const COL = { seat: 0, inc: 1, call: 2, prim: 3, tcp: 3 + N, counted: 3 + 2 * N, tcpCounted: 4 + 2 * N, updated: 5 + 2 * N };   // updated = BD
 
 /* Party colours and full names, matched on names or codes ("Labor", "ALP", "LIB", "Coalition"...) */
 const UNCALLED = '#d5d9de';
@@ -341,7 +344,8 @@ function drawSeat() {
   const name = $('seat').value;
   const row = data.results.find(r => r[COL.seat] === name);
   $('s-name').textContent = name || '–';
-  if (!row) { $('s-rows').innerHTML = '<div class="wait">No seat selected</div>'; $('s-line').textContent = ''; return; }
+  if (!row) { $('s-rows').innerHTML = '<div class="wait">No seat selected</div>'; $('s-line').textContent = ''; $('s-upd').textContent = ''; return; }
+  $('s-upd').textContent = row[COL.updated] ? 'Last updated ' + row[COL.updated] : '';
   const cands = data.cands.find(r => (r[0] || '').toLowerCase() === name.toLowerCase()) || [];
 
   const entries = PARTIES.map((p, i) => ({ p, i, names: splitNames(cands[1 + i]).map(displayName), v: pct(row[COL.prim + i]), t: pct(row[COL.tcp + i]) }))
@@ -397,7 +401,7 @@ async function load() {
   try {
     const [counted, state, results, cands] = await Promise.all([
       read(CFG.LIVE_TAB, 'A4:E6', 3), read(CFG.LIVE_TAB, 'A7:C11', 5),
-      read(CFG.RESULTS_TAB, 'A2:BC89', 88), read(CFG.CANDS_TAB, 'A2:AA89', 88)
+      read(CFG.RESULTS_TAB, 'A2:BD89', 88), read(CFG.CANDS_TAB, 'A2:AA89', 88)
     ]);
     data = { counted: counted[0] || [], vecStamp: (counted[2] || [])[4] || '', state, results, cands };   // LiveStream E6 = timestamp from the VEC file
     $('error').textContent = '';
