@@ -330,7 +330,7 @@ function drawStatewide() {
   const c = pct(counted[1]);
   $('sw-counted').textContent = fmt(c, 2);
   $('sw-meter').style.width = (isNaN(c) ? 0 : Math.min(100, c)) + '%';
-  $('sw-updated').textContent = counted[4] || '–';
+  $('sw-updated').textContent = data.vecStamp || '–';
   drawBars(state);
   const called = drawParliament(state);
   $('sw-called').textContent = `${called} / ${SEATS}`;
@@ -396,10 +396,10 @@ async function load() {
   $('status').textContent = 'Loading…';
   try {
     const [counted, state, results, cands] = await Promise.all([
-      read(CFG.LIVE_TAB, 'A4:E4', 1), read(CFG.LIVE_TAB, 'A7:C11', 5),
+      read(CFG.LIVE_TAB, 'A4:E6', 3), read(CFG.LIVE_TAB, 'A7:C11', 5),
       read(CFG.RESULTS_TAB, 'A2:BC89', 88), read(CFG.CANDS_TAB, 'A2:AA89', 88)
     ]);
-    data = { counted: counted[0] || [], state, results, cands };
+    data = { counted: counted[0] || [], vecStamp: (counted[2] || [])[4] || '', state, results, cands };   // LiveStream E6 = timestamp from the VEC file
     $('error').textContent = '';
     drawStatewide(); fillSeats(); drawSeat();
     $('live').classList.remove('off');
