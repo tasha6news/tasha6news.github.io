@@ -142,7 +142,7 @@
 <body>
 <svg class="rings" viewBox="0 0 300 300" aria-hidden="true">
   <defs><filter id="rsh" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx="-3" dy="4" stdDeviation="2.5" flood-color="#000" flood-opacity=".3"/></filter></defs>
-  <circle cx="300" cy="0" r="264" fill="#E4002B" filter="url(#rsh)"/><circle cx="300" cy="0" r="211" fill="#0050B1" filter="url(#rsh)"/>
+  <circle cx="300" cy="0" r="264" fill="#f0000d" filter="url(#rsh)"/><circle cx="300" cy="0" r="211" fill="#0050B1" filter="url(#rsh)"/>
   <circle cx="300" cy="0" r="158" fill="#408F38" filter="url(#rsh)"/><circle cx="300" cy="0" r="105" fill="#E67F00" filter="url(#rsh)"/>
   <circle cx="300" cy="0" r="52" fill="#929290" filter="url(#rsh)"/>
 </svg>
@@ -194,7 +194,7 @@
     <div class="note" id="s-unmatched"></div>
   </section>
 </main>
-<footer>Victorian Electoral Commission results via 6 News · Raw data shown, with no projections excluding seat calls · updates every 30 seconds</footer>
+<footer>Victorian Electoral Commission results via the 6 News results sheet · updates every 30 seconds</footer>
 
 <script>
 /* Sheet settings: taken from config.js if present; ?sheet=ID in the address also works */
@@ -215,21 +215,38 @@ const COL = { seat: 0, inc: 1, call: 2, prim: 3, tcp: 3 + N, counted: 3 + 2 * N,
 
 /* Party colours and full names, matched on names or codes ("Labor", "ALP", "LIB", "Coalition"...) */
 const UNCALLED = '#d5d9de';
+/* Party colours copied from the 6 News graphics' party list */
+const PARTY_TABLE = [
+  [/^(alp|lab)$|^labor\b|labor party/, 'ALP', 'Labor', '#F00011'],
+  [/coalition|^l\/?np$/, 'LIB', 'Coalition', '#080CAB'],
+  [/^lib$|liberal/, 'LIB', 'Liberals', '#080CAB'],
+  [/^nat$|national/, 'NAT', 'Nationals', '#137C46'],
+  [/green|^grn$/, 'GRN', 'Greens', '#408F38'],
+  [/^onp?$|one nation/, 'ONP', 'One Nation', '#FF6D00'],
+  [/^vso?$|victorian socialists/, 'OTH', 'Victorian Socialists', '#000000'],
+  [/^ajp?$|animal justice/, 'OTH', 'Animal Justice', '#5B2C86'],
+  [/^ff$|family first/, 'OTH', 'Family First', '#5A58A6'],
+  [/^lbt$|^ltn$|libertarian/, 'OTH', 'Libertarian', '#FEC327'],
+  [/^sa$|socialist alliance/, 'OTH', 'Socialist Alliance', '#990000'],
+  [/^wst$|^west$|west party/, 'OTH', 'The West Party', '#499567'],
+  [/^lc$|cannabis/, 'OTH', 'Legalise Cannabis', '#72C342'],
+  [/^rep$|republican/, 'OTH', 'The Republican', '#022168'],
+  [/^sff$|shooters/, 'OTH', 'Shooters, Fishers & Farmers', '#E52B50'],
+  [/^cit$|citizens/, 'OTH', 'Citizens Party', '#666600'],
+  [/^dlp$|democratic labour/, 'OTH', 'Democratic Labour', '#FFB536'],
+  [/^dem$|democrats/, 'OTH', 'Democrats', '#29A895'],
+  [/^ind|independent/, 'IND', 'Independent', '#888888'],
+  [/^oth|others?$/, 'OTH', 'Others', '#191919']
+];
 function partyOf(name) {
-  const n = String(name || '').trim().toLowerCase();
+  const raw = String(name || '').trim(), n = raw.toLowerCase();
   if (!n) return null;
-  if (/green|^grn$/.test(n)) return { id: 'GRN', name: 'Greens', col: '#408F38' };
-  if (/^(alp|lab)$|^labor\b|labor party/.test(n)) return { id: 'ALP', name: 'Labor', col: '#E4002B' };
-  if (/^nat$|national/.test(n)) return { id: 'NAT', name: 'Nationals', col: '#006644' };
-  if (/^(lib|lnp)$|liberal|coalition/.test(n)) return { id: 'LIB', name: /coalition/.test(n) ? 'Coalition' : 'Liberals', col: '#0050B1' };
-  if (/^onp?$|one nation/.test(n)) return { id: 'ONP', name: 'One Nation', col: '#E67F00' };
-  if (/^ind|independent/.test(n)) return { id: 'IND', name: 'Independent', col: '#929290' };
-  if (/socialist/.test(n)) return { id: 'SOC', name: String(name).trim(), col: '#B5121B' };
-  return { id: 'OTH', name: String(name).trim(), col: '#929290' };
+  const hit = PARTY_TABLE.find(([re]) => re.test(n));
+  return hit ? { id: hit[1], name: hit[2], col: hit[3] } : { id: 'OTH', name: raw, col: '#191919' };   // other small parties: the graphics' Others colour
 }
-const colour = name => (partyOf(name) || { col: '#929290' }).col;
+const colour = name => (partyOf(name) || { col: '#191919' }).col;
 /* Left to right in the parliament: Greens on the outer left, Labor, seats not called, others, One Nation, Coalition */
-const SEAT_ORDER = { GRN: 0, ALP: 1, UNC: 2, OTH: 3, IND: 3, SOC: 3, ONP: 5, NAT: 6, LIB: 7 };
+const SEAT_ORDER = { GRN: 0, ALP: 1, UNC: 2, OTH: 3, IND: 3, ONP: 5, NAT: 6, LIB: 7 };
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
