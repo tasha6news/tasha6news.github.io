@@ -3,12 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>6News Data Check</title>
+<title>6News Elections System</title>
 <script src="config.js"></script>
 <style>
   body { font: 15px/1.4 system-ui, -apple-system, Arial, sans-serif; margin: 16px; max-width: 900px; color: #111; background: #fff; }
   h1 { font-size: 20px; margin: 0 0 4px; }
   h2 { font-size: 17px; margin: 28px 0 6px; border-bottom: 1px solid #ccc; padding-bottom: 4px; }
+  h3 { font-size: 15px; margin: 18px 0 6px; }
   table { border-collapse: collapse; width: 100%; margin: 6px 0; }
   th, td { border: 1px solid #ccc; padding: 3px 8px; text-align: left; }
   th { background: #f2f2f2; }
@@ -21,10 +22,21 @@
   dl { display: grid; grid-template-columns: max-content 1fr; gap: 2px 12px; margin: 6px 0; }
   dt { font-weight: bold; }
   dd { margin: 0; }
+  .sw { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: 0; }
+  /* primary vote bar chart */
+  .bars { margin: 6px 0; }
+  .bar { display: grid; grid-template-columns: 150px 1fr 64px; align-items: center; gap: 8px; margin: 3px 0; }
+  .bar .track { background: #f2f2f2; height: 20px; border-radius: 2px; overflow: hidden; }
+  .bar .fill { height: 100%; transition: width .4s; }
+  .bar .v { text-align: right; font-variant-numeric: tabular-nums; }
+  /* parliament diagram */
+  #parl { display: block; width: 100%; max-width: 560px; margin: 4px auto 0; }
+  .legend { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 16px; font-size: 14px; }
+  .maj { text-align: center; margin: 4px 0; }
 </style>
 </head>
 <body>
-<h1>6News data check</h1>
+<h1>6News Elections System</h1>
 <div class="muted"><button id="refresh">Refresh now</button> <span id="status"></span></div>
 <div id="error" class="err"></div>
 
@@ -33,6 +45,15 @@
   <dt>Counted</dt><dd id="sw-counted">–</dd>
   <dt>Sheet updated</dt><dd id="sw-updated">–</dd>
 </dl>
+
+<h3>Primary vote</h3>
+<div id="sw-bars" class="bars"></div>
+
+<h3>Parliament (seats called)</h3>
+<svg id="parl" viewBox="0 0 220 116" role="img" aria-label="Parliament diagram"></svg>
+<div id="parl-maj" class="maj muted"></div>
+<div id="parl-legend" class="legend"></div>
+
 <table>
   <thead><tr><th>Party</th><th class="n">Primary vote</th><th class="n">Seats called</th></tr></thead>
   <tbody id="sw-body"><tr><td colspan="3">Loading…</td></tr></tbody>
@@ -42,22 +63,23 @@
 <label>Seat: <select id="seat"><option>Loading…</option></select></label>
 <dl>
   <dt>Counted</dt><dd id="s-counted">–</dd>
-  <dt>2CP counted</dt><dd id="s-tcpcounted">–</dd>
-  <dt>2022 holder</dt><dd id="s-inc">–</dd>
+  <dt id="s-tcplabel">2CP counted</dt><dd id="s-tcpcounted">–</dd>
+  <dt>Incumbent</dt><dd id="s-inc">–</dd>
   <dt>Called</dt><dd id="s-call">–</dd>
 </dl>
 <table>
-  <thead><tr><th>Party</th><th>Candidate</th><th class="n">Primary</th><th class="n">2CP</th></tr></thead>
+  <thead><tr><th>Party</th><th>Candidate</th><th class="n">Primary</th><th class="n" id="s-tcphead">2CP</th></tr></thead>
   <tbody id="s-body"></tbody>
 </table>
 <div id="s-unmatched"></div>
 
 <script>
-/* Sheet settings: taken from config.js (same file as the old graphics) if present; ?sheet=ID in the address also works */
+/* Sheet settings: taken from config.js if present; ?sheet=ID in the address also works */
 const CFG = Object.assign({ SHEET_ID: '', LIVE_TAB: 'LiveStream', RESULTS_TAB: 'FullResults', CANDS_TAB: 'Candidates' }, window.CONFIG || {});
 const qs = new URLSearchParams(location.search);
 if (qs.get('sheet')) CFG.SHEET_ID = qs.get('sheet');
 const REFRESH_MS = 30000;
+const SEATS = 88, MAJORITY = 45;
 
 /* Party columns in sheet order (FullResults D.., AC..; Candidates B..) */
 const PARTIES = ['Labor', 'Liberals', 'Nationals', 'Greens', 'One Nation', 'Victorian Socialists',
@@ -68,14 +90,37 @@ const PARTIES = ['Labor', 'Liberals', 'Nationals', 'Greens', 'One Nation', 'Vict
 const N = PARTIES.length;
 const COL = { seat: 0, inc: 1, call: 2, prim: 3, tcp: 3 + N, counted: 3 + 2 * N, tcpCounted: 4 + 2 * N };
 
+/* Party colours (matched on the name, so "Labor", "ALP", "Coalition", "Liberals" etc. all work) */
+const UNCALLED = '#d9d9d9';
+function colour(name) {
+  const n = String(name || '').toLowerCase();
+  if (/green/.test(n)) return '#408F38';
+  if (/^labor|\balp\b|^labor party/.test(n)) return '#E4002B';
+  if (/national/.test(n)) return '#006644';
+  if (/liberal|coalition|\blnp\b/.test(n)) return '#0050B1';
+  if (/one nation|\bonp\b/.test(n)) return '#E67F00';
+  if (/socialist/.test(n)) return '#B5121B';
+  return '#929290';
+}
+/* Left-to-right seating in the parliament diagram: Greens on the outer left, Labor, seats not called in the middle, then the right */
+function seatOrder(name) {
+  const n = String(name || '').toLowerCase();
+  if (/green/.test(n)) return 0;
+  if (/^labor|\balp\b/.test(n)) return 1;
+  if (/one nation/.test(n)) return 5;
+  if (/national/.test(n)) return 6;
+  if (/liberal|coalition|\blnp\b/.test(n)) return 7;
+  return 3;   // independents and others
+}
+
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const letter = i => { let s = ''; i++; while (i) { const r = (i - 1) % 26; s = String.fromCharCode(65 + r) + s; i = (i - 1 - r) / 26; } return s; };
 /* Percentages arrive formatted ("42.31%") or as fractions (0.4231): returns 0-100, or NaN when blank */
 const pct = v => { v = String(v ?? '').trim(); if (v === '') return NaN; const n = parseFloat(v.replace(/[%,]/g, '')); return isNaN(n) ? NaN : (v.includes('%') || n > 1.0001 ? n : n * 100); };
 const fmt = (n, d = 2) => (isNaN(n) ? '–' : n.toFixed(d) + '%');
 const displayName = t => { t = String(t || '').trim(); const i = t.indexOf(','); return i > 0 ? t.slice(i + 1).trim() + ' ' + t.slice(0, i).trim() : t; };
 const splitNames = c => String(c || '').split(';').map(s => s.trim()).filter(Boolean);
+const swatch = c => `<span class="sw" style="background:${c}"></span>`;
 
 async function read(tab, range, expectedRows) {
   const url = `https://docs.google.com/spreadsheets/d/${CFG.SHEET_ID}/gviz/tq?tqx=out:json&headers=0&range=${range}&sheet=${encodeURIComponent(tab)}&_=${Date.now()}`;
@@ -92,6 +137,41 @@ async function read(tab, range, expectedRows) {
 
 let data = null;
 
+function drawBars(state) {
+  const rows = state.filter(r => r[0]).map(r => ({ name: r[0], v: pct(r[1]) }));
+  const top = Math.max(50, ...rows.map(r => (isNaN(r.v) ? 0 : r.v)));
+  $('sw-bars').innerHTML = rows.map(r => `<div class="bar"><div>${esc(r.name)}</div>` +
+    `<div class="track"><div class="fill" style="width:${isNaN(r.v) ? 0 : (r.v / top) * 100}%;background:${colour(r.name)}"></div></div>` +
+    `<div class="v">${fmt(r.v)}</div></div>`).join('') || '<div class="muted">No primary votes yet.</div>';
+}
+
+/* Seat positions for a half-circle parliament: 5 rows, seats per row in proportion to the row's length, then left to right */
+const SPOTS = (() => {
+  const ROWS = 5, r0 = 40, r1 = 100, cx = 110, cy = 108;
+  const radii = Array.from({ length: ROWS }, (_, i) => r0 + (r1 - r0) * i / (ROWS - 1));
+  const sum = radii.reduce((a, b) => a + b, 0);
+  const per = radii.map(r => Math.round(SEATS * r / sum));
+  per[ROWS - 1] += SEATS - per.reduce((a, b) => a + b, 0);
+  const spots = [];
+  radii.forEach((r, i) => { for (let j = 0; j < per[i]; j++) { const a = Math.PI * (1 - j / (per[i] - 1)); spots.push({ x: cx + r * Math.cos(a), y: cy - r * Math.sin(a), a }); } });
+  return spots.sort((p, q) => q.a - p.a || Math.hypot(p.x - cx, p.y - cy) - Math.hypot(q.x - cx, q.y - cy));
+})();
+
+function drawParliament(state) {
+  const groups = state.filter(r => r[0]).map(r => ({ name: r[0], seats: parseInt(r[2], 10) || 0, col: colour(r[0]), ord: seatOrder(r[0]) }))
+    .filter(g => g.seats > 0);
+  const called = groups.reduce((a, g) => a + g.seats, 0);
+  const all = groups.concat(called < SEATS ? [{ name: 'Not yet called', seats: SEATS - called, col: UNCALLED, ord: 2 }] : [])
+    .sort((a, b) => a.ord - b.ord);
+  const fills = [];
+  all.forEach(g => { for (let i = 0; i < g.seats && fills.length < SEATS; i++) fills.push(g.col); });
+  $('parl').innerHTML = SPOTS.map((p, i) => `<circle cx="${p.x.toFixed(2)}" cy="${p.y.toFixed(2)}" r="4.6" fill="${fills[i] || UNCALLED}"/>`).join('') +
+    `<text x="110" y="104" text-anchor="middle" font-size="16" font-weight="bold" fill="#111">${called}/${SEATS}</text>`;
+  const lead = groups.slice().sort((a, b) => b.seats - a.seats)[0];
+  $('parl-maj').textContent = `${MAJORITY} seats for a majority` + (lead && lead.seats >= MAJORITY ? ` · ${lead.name} has a majority (${lead.seats})` : '');
+  $('parl-legend').innerHTML = all.map(g => `<span>${swatch(g.col)}${esc(g.name)} <b>${g.seats}</b></span>`).join('');
+}
+
 function drawStatewide() {
   const { counted, state } = data;
   $('sw-counted').textContent = fmt(pct(counted[1]), 2);
@@ -100,8 +180,10 @@ function drawStatewide() {
   $('sw-body').innerHTML = state.map(r => {
     const v = pct(r[1]), s = parseInt(r[2], 10);
     if (!isNaN(v)) total += v; if (!isNaN(s)) seats += s;
-    return `<tr><td>${esc(r[0] || '–')}</td><td class="n">${fmt(v)}</td><td class="n">${isNaN(s) ? '–' : s}</td></tr>`;
-  }).join('') + `<tr class="total"><td>Total</td><td class="n">${fmt(total)}</td><td class="n">${seats} / 88</td></tr>`;
+    return `<tr><td>${r[0] ? swatch(colour(r[0])) : ''}${esc(r[0] || '–')}</td><td class="n">${fmt(v)}</td><td class="n">${isNaN(s) ? '–' : s}</td></tr>`;
+  }).join('') + `<tr class="total"><td>Total</td><td class="n">${fmt(total)}</td><td class="n">${seats} / ${SEATS}</td></tr>`;
+  drawBars(state);
+  drawParliament(state);
 }
 
 function drawSeat() {
@@ -110,18 +192,22 @@ function drawSeat() {
   if (!row) { $('s-body').innerHTML = '<tr><td colspan="4">No seat selected.</td></tr>'; return; }
   const cands = data.cands.find(r => (r[0] || '').toLowerCase() === name.toLowerCase()) || [];
   $('s-counted').textContent = fmt(pct(row[COL.counted]), 2);
-  $('s-tcpcounted').textContent = fmt(pct(row[COL.tcpCounted]), 2);
-  $('s-inc').textContent = row[COL.inc] || '–';
+  $('s-inc').textContent = row[COL.inc] || 'Vacant seat';
   $('s-call').textContent = row[COL.call] || 'Not called';
 
   const entries = PARTIES.map((p, i) => ({ p, i, names: splitNames(cands[1 + i]).map(displayName), v: pct(row[COL.prim + i]), t: pct(row[COL.tcp + i]) }))
     .filter(e => e.names.length || e.v > 0 || e.t > 0);
+  /* three values in the 2CP columns = a three-candidate count */
+  const label = entries.filter(e => e.t > 0).length >= 3 ? '3CP' : '2CP';
+  $('s-tcphead').textContent = label;
+  $('s-tcplabel').textContent = label + ' counted';
+  $('s-tcpcounted').textContent = fmt(pct(row[COL.tcpCounted]), 2);
   entries.sort((a, b) => (isNaN(b.v) ? -1 : b.v) - (isNaN(a.v) ? -1 : a.v) || a.i - b.i);
   let pTotal = 0, tTotal = 0;
   const rows = entries.map(e => {
     if (!isNaN(e.v)) pTotal += e.v; if (!isNaN(e.t)) tTotal += e.t;
     const warn = !e.names.length ? ' <span class="warn">(votes but no candidate name)</span>' : '';
-    return `<tr><td>${esc(e.p)}</td><td>${esc(e.names.join(' / ')) || '–'}${warn}</td><td class="n">${fmt(e.v)}</td><td class="n">${e.t > 0 ? fmt(e.t) : '–'}</td></tr>`;
+    return `<tr><td>${swatch(colour(e.p))}${esc(e.p)}</td><td>${esc(e.names.join(' / ')) || '–'}${warn}</td><td class="n">${fmt(e.v)}</td><td class="n">${e.t > 0 ? fmt(e.t) : '–'}</td></tr>`;
   });
   $('s-body').innerHTML = (rows.join('') || '<tr><td colspan="4">No candidates or votes for this seat.</td></tr>') +
     `<tr class="total"><td colspan="2">Total</td><td class="n">${fmt(pTotal)}</td><td class="n">${tTotal > 0 ? fmt(tTotal) : '–'}</td></tr>`;
