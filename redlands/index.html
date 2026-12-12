@@ -348,7 +348,7 @@ function drawTop() {
   $('t-meter').style.width = (isNaN(counted) ? 0 : Math.min(100, counted)) + '%';
   $('t-divs').textContent = `${rep} / ${divs.length}`;
   $('t-dmeter').style.width = (divs.length ? rep / divs.length * 100 : 0) + '%';
-  $('t-updated').textContent = data.updated || data.stamp || '–';
+  $('t-updated').textContent = data.stamp || '–';                  // B20: ECQ's timestamp on the results
   $('f-meta').textContent = [data.checked && 'Feed checked ' + data.checked, data.stamp && 'data timestamp ' + data.stamp].filter(Boolean).join(' · ') + (data.checked || data.stamp ? ' · ' : '');
 }
 
