@@ -79,6 +79,20 @@
   .chip b { font-weight: 800; font-variant-numeric: tabular-nums; }
   .callwrap { text-align: center; }
 
+  /* two-candidate preferred */
+  [hidden] { display: none !important; }
+  .tcp { display: flex; justify-content: space-between; gap: 16px; }
+  .tcp-side { flex: 1; min-width: 0; }
+  .tcp-side.r { text-align: right; }
+  .tcp-side .nm { font: 800 clamp(22px, 3.6vw, 36px)/1.05 var(--sans); text-transform: uppercase; }
+  .tcp-side .pt { font: 700 14px var(--sans); text-transform: uppercase; color: var(--muted); }
+  .tcp-side .pc { font: 800 clamp(40px, 7vw, 72px)/1 var(--sans); font-variant-numeric: tabular-nums; margin-top: 6px; }
+  .tcp-side .ld { display: inline-block; margin-left: 8px; font: 800 14px var(--sans); letter-spacing: .5px; padding: 3px 8px; border-radius: 6px; color: #fff; vertical-align: middle; }
+  .tcp-bar { position: relative; display: flex; height: 30px; border-radius: 8px; overflow: hidden; background: var(--row); margin-top: 14px; }
+  .tcp-bar i { display: block; height: 100%; transition: width .6s cubic-bezier(.2,.8,.2,1); }
+  .tcp-bar .mid { position: absolute; left: 50%; top: -3px; bottom: -3px; width: 3px; margin-left: -1.5px; background: #fff; box-shadow: 0 0 0 1px rgba(0,0,0,.15); }
+  .tcp-note { margin-top: 10px; font: 600 14px var(--cond); text-transform: uppercase; letter-spacing: .8px; color: var(--muted); }
+
   /* division tiles */
   .dgrid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; }
   .dt { background: var(--row); border-radius: 12px; border-top: 6px solid var(--dc, #d5d9de); padding: 10px 12px 12px; cursor: pointer; transition: transform .12s, box-shadow .12s; }
@@ -189,6 +203,14 @@
     </div>
   </section>
 
+  <section class="card" id="tcp-card" style="margin-top:20px" hidden>
+    <h2>Two-candidate preferred</h2>
+    <div class="sub" id="tcp-sub"></div>
+    <div class="tcp"><div class="tcp-side" id="tcp-a"></div><div class="tcp-side r" id="tcp-b"></div></div>
+    <div class="tcp-bar" role="img" aria-label="Two-candidate preferred split"><i id="tcp-ba"></i><i id="tcp-bb"></i><span class="mid"></span></div>
+    <div class="tcp-note">Votes after preferences are distributed between the two leading candidates (exhausted votes excluded)</div>
+  </section>
+
   <section class="card" style="margin-top:20px">
     <h2>Divisions</h2>
     <div class="sub">Leading candidate by division · select one for the full count</div>
@@ -266,7 +288,7 @@ const title = s => s.toLowerCase().replace(/(^|[\s'-])([a-z])/g, (m, a, b) => a 
 let data = null;
 const AREA_RE = /^(division|unsorted)/i, OVERALL_RE = /^(total|overall|all\b|redland|city|mayor)/i;
 
-function build(head, party, drows, meta) {
+function build(head, party, drows, meta, tcpNames, tcpVals) {
   const h = head[0] || [], p = party[0] || [];
   let end = h.findIndex(x => /counted/i.test(x)); if (end < 0) end = h.length;
   let ind = 0;
@@ -300,7 +322,17 @@ function build(head, party, drows, meta) {
   let counted = pct(m[0]);
   if (isNaN(counted) && ov0 && !isNaN(ov0.counted)) counted = ov0.counted;
   if (isNaN(counted)) { const v = divs.map(d => d.counted).filter(x => !isNaN(x)); counted = v.length ? v.reduce((a, b) => a + b, 0) / v.length : NaN; }
-  return { cands, areas, grand, est, ovVotes, counted, call: m[1], checked: m[2], updated: m[3], stamp: m[4] };
+  /* two-candidate preferred (sheet D17:E18); only counts once both names and a result are there */
+  const tn = (tcpNames || []).map(r => ((r || [])[0] || '').trim()), tv = (tcpVals || []).map(r => pct((r || [])[0]));
+  let tcp = null;
+  if (tn[0] && tn[1] && (tv[0] > 0 || tv[1] > 0)) {
+    const find = n => cands.find(c => c.name.toLowerCase() === n.toLowerCase()) || cands.find(c => n.toLowerCase().includes(c.sur.toLowerCase()));
+    tcp = { label: tn[2] || '', items: [0, 1].map(i => {
+      const c = find(tn[i]), np = nameParts(tn[i]);
+      return { first: c ? c.first : title(np.first), sur: c ? c.sur : title(np.sur), party: c ? c.party : '', col: c ? c.col : '#5d6670', v: isNaN(tv[i]) ? 0 : tv[i] };
+    }) };
+  }
+  return { cands, areas, grand, est, ovVotes, tcp, counted, call: m[1], checked: m[2], updated: m[3], stamp: m[4] };
 }
 
 function calledCand() {
@@ -355,10 +387,24 @@ function drawDonut() {
     `<text x="110" y="112" text-anchor="middle" font-family="Barlow, sans-serif" font-size="34" font-weight="800" fill="#111">${lead ? fmt(lead.total, 1) : '–'}</text>` +
     `<text x="110" y="132" text-anchor="middle" font-family="'Barlow Condensed', sans-serif" font-size="13" font-weight="600" fill="#5d6670" letter-spacing="1">${lead ? esc(lead.sur.toUpperCase()) : 'AWAITING RESULTS'}</text>`;
   const sec = grand > 0 ? cands[order[1]] : null;
-  $('maj').innerHTML = grand > 0 && sec ? `Lead over ${esc(sec.sur)}: <b>${(cands[order[0]].total - sec.total).toFixed(1)}</b> pts${est ? ' (estimate)' : ''}` : '';
+  $('maj').innerHTML = grand > 0 && sec ? `Lead over ${esc(sec.sur)}: <b>${(cands[order[0]].total - sec.total).toFixed(1)}%</b>${est ? ' (estimate)' : ''}` : '';
   $('call').innerHTML = won ? `<div class="call" style="background:${won.col}"><small>6 News projected winner</small>${esc(won.first)} ${esc(won.sur)}</div>`
     : `<div class="call none">${data.call ? esc(data.call) : 'Not called'}</div>`;
   $('legend').innerHTML = order.filter(i => cands[i].total > 0).map(i => `<span class="chip"><i style="background:${cands[i].col}"></i>${esc(cands[i].sur)} <b>${fmt(cands[i].total, 1)}</b></span>`).join('');
+}
+
+function drawTcp() {
+  const card = $('tcp-card'), t = data.tcp;
+  card.hidden = !t;
+  if (!t) return;
+  const [a, b] = t.items, sum = (a.v + b.v) || 1, lead = a.v === b.v ? null : (a.v > b.v ? a : b);
+  const side = x => `<div class="nm" style="color:${x.col}">${esc(x.first)} ${esc(x.sur)}${lead === x ? `<span class="ld" style="background:${x.col}">LEADING</span>` : ''}</div>` +
+    `<div class="pt">${esc(x.party || 'Independent')}</div><div class="pc" style="color:${x.col}">${fmt(x.v)}</div>`;
+  $('tcp-a').innerHTML = side(a); $('tcp-b').innerHTML = side(b);
+  $('tcp-ba').style.width = (a.v / sum * 100) + '%'; $('tcp-ba').style.background = a.col;
+  $('tcp-bb').style.width = (b.v / sum * 100) + '%'; $('tcp-bb').style.background = b.col;
+  const kind = /indicative/i.test(t.label) ? 'Indicative count' : /distribution|official/i.test(t.label) ? 'Official count after preferences' : t.label;
+  $('tcp-sub').textContent = [kind, lead ? lead.sur + ' leads by ' + Math.abs(a.v - b.v).toFixed(2) + '%' : ''].filter(Boolean).join(' · ');
 }
 
 function drawDivisions() {
@@ -402,13 +448,14 @@ async function load() {
   if (!SHEET) { $('error').textContent = 'No sheet set: add REDLANDS_SHEET_ID to config.js, or add ?sheet=YOUR_SHEET_ID to the address.'; $('status').textContent = 'Not configured'; return; }
   $('status').textContent = 'Loading…';
   try {
-    const [head, party, drows, ...meta] = await Promise.all([
+    const [head, party, drows, ...rest] = await Promise.all([
       read('A1:N1', 1), read('A2:N2', 1), read('A3:N15', 13),
-      read('B16:B16', 1), read('B17:B17', 1), read('B18:B18', 1), read('B19:B19', 1), read('B20:B20', 1)
+      read('B16:B16', 1), read('B17:B17', 1), read('B18:B18', 1), read('B19:B19', 1), read('B20:B20', 1),
+      read('D17:D19', 3), read('E17:E18', 2)      // 2CP: names (text) and results (numbers) are read separately so Google keeps both
     ]);   // meta cells are read one at a time so Google can't drop text cells sitting beside numbers
-    data = build(head, party, drows, meta);
+    data = build(head, party, drows, rest.slice(0, 5), rest[5], rest[6]);
     $('error').textContent = '';
-    fillAreas(); drawTop(); drawBars(); drawDonut(); drawArea();
+    fillAreas(); drawTop(); drawBars(); drawDonut(); drawTcp(); drawArea();
     $('live').classList.remove('off');
     $('status').textContent = 'Updated ' + new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' });
   } catch (e) {
