@@ -253,7 +253,7 @@ function partyOf(name) {
 }
 const colour = name => (partyOf(name) || { col: '#191919' }).col;
 /* Left to right in the parliament: Greens on the outer left, Labor, seats not called, others, One Nation, Coalition */
-const SEAT_ORDER = { GRN: 0, ALP: 1, UNC: 2, OTH: 3, IND: 3, ONP: 5, NAT: 6, LIB: 7 };
+const SEAT_ORDER = { ALP: 0, GRN: 1, UNC: 2, OTH: 3, IND: 3, ONP: 5, NAT: 6, LIB: 7 };
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
