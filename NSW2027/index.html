@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>6News Elections System · NSW Decides 2027</title>
-<script src="config.js"></script>
+<script src="config-nsw.js"></script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@500;600;700;800&family=Barlow+Condensed:wght@500;600;700&display=swap" rel="stylesheet">
@@ -253,7 +253,7 @@ function partyOf(name) {
 }
 const colour = name => (partyOf(name) || { col: '#191919' }).col;
 /* Left to right in the parliament: Greens on the outer left, Labor, seats not called, others, One Nation, Coalition */
-const SEAT_ORDER = { ALP: 0, GRN: 1, UNC: 2, OTH: 3, IND: 3, ONP: 5, NAT: 6, LIB: 7 };
+const SEAT_ORDER = { GRN: 0, ALP: 1, UNC: 2, OTH: 3, IND: 3, ONP: 5, NAT: 6, LIB: 7 };
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -279,6 +279,10 @@ async function read(tab, range) {
 
 let data = null;
 const num = v => parseFloat(String(v ?? '').replace(/,/g, '')) || 0;
+/* lets "Liberal"/"Liberals" and "Independent One"/"Independent 1" match across tabs */
+const NUMS = { one: 1, two: 2, three: 3, four: 4 };
+const key2 = h => String(h || '').trim().toLowerCase().replace(/^liberals$/, 'liberal').replace(/^independent (one|two|three|four)$/, (m, n) => 'independent ' + NUMS[n]);
+const column = (heads, name) => heads.findIndex(h => key2(h) === key2(name));
 const sumSeats = g => g.reduce((a, x) => a + x.seats, 0);
 function spotsFor(SEATS) {
   const ROWS = 5, r0 = 42, r1 = 100, cx = 110, cy = 108;
@@ -312,10 +316,10 @@ function drawChamber(svg, legend, total, groups, centre, caption) {
 }
 function group(name, seats, hollow) {
   const p = partyOf(name);
-  return { name: p.id === 'IND' ? 'Independent' : name, seats, col: p.col, ord: SEAT_ORDER[p.id] ?? 3, hollow };
+  return { name: p.name, seats, col: p.col, ord: SEAT_ORDER[p.id] ?? 3, hollow };
 }
 function majorityText(totals, need) {
-  const lead = [...totals].filter(([n]) => !['Undecided', 'Other', 'Independent'].includes(n)).sort((a, b) => b[1].seats - a[1].seats)[0];
+  const lead = [...totals].filter(([n]) => !['Undecided', 'Others', 'Independent'].includes(n)).sort((a, b) => b[1].seats - a[1].seats)[0];
   return lead && lead[1].seats >= need ? `<b style="color:${lead[1].col}">${esc(lead[0])} majority</b>` : `<b>${need}</b> seats needed for majority`;
 }
 function tiles(counted, called, total) {
@@ -360,12 +364,13 @@ function drawSeat() {
   if (!row) return;
   const cands = data.cands.rows.find(r => (r[0] || '').toLowerCase() === name.toLowerCase()) || [];
   /* party columns are everything that is not one of these or a "2CP" column */
-  const meta = /^(seat|incumbent|call|counted|2cp counted|updated)?$|2cp$/i;
+  const meta = /^(seat|incumbent|call|counted %|2cp counted %|updated)?$|^2cp /i;
   const entries = data.heads.filter(h => !meta.test(h)).map(p => ({ p,
-    names: splitNames(cands[data.cands.head.indexOf(p)]).map(displayName), v: pct(row[p]), t: pct(row[p + ' 2CP']) }))
+    names: splitNames(cands[column(data.cands.head, p)]).map(displayName), v: pct(row[p]),
+    t: pct(row[data.heads.find(h => /^2cp /i.test(h) && key2(h.slice(4)) === key2(p))]) }))
     .filter(e => e.names.length || e.v > 0 || e.t > 0);
   const nT = entries.filter(e => e.t > 0).length, label = nT >= 3 ? '3CP' : '2CP';
-  const inc = partyOf(row.Incumbent), counted = pct(row.Counted), tc = pct(row['2CP Counted']);
+  const inc = partyOf(row.Incumbent), counted = pct(row['Counted %']), tc = pct(row['2CP Counted %']);
   $('s-line').textContent = [inc ? inc.name + ' incumbent' : 'No incumbent listed', isNaN(counted) ? '' : fmt(counted) + ' counted',
     nT >= 2 && !isNaN(tc) ? `${label} ${fmt(tc)} counted` : ''].filter(Boolean).join(' | ');
   $('s-upd').textContent = row.Updated ? 'Last updated ' + row.Updated : '';
@@ -373,7 +378,7 @@ function drawSeat() {
   box.className = call ? 'call' : 'call none';
   box.style.background = call ? call.col : '';
   box.innerHTML = call ? `<small>6 News projected winner</small>${esc(row.Call)}` : 'Not called';
-  const exact = call && entries.find(e => e.p.toLowerCase() === row.Call.toLowerCase());
+  const exact = call && entries.find(e => key2(e.p) === key2(row.Call));
   const same = call ? entries.filter(e => partyOf(e.p).id === call.id) : [];
   const winner = exact || (same.length === 1 ? same[0] : null);
   const key = e => (e.t > 0 ? 1000 + e.t : isNaN(e.v) ? -1 : e.v);
@@ -389,10 +394,15 @@ function drawSeat() {
 }
 
 function drawCouncil() {
-  const rows = data.lc.filter(r => r[0]).map(r => {
+  /* CouncilResults has a column per party and Percent / Quota / Seats rows; Control is the fallback while it is empty */
+  const line = label => data.lcRes.rows.find(r => r[0].toLowerCase() === label) || [];
+  const [pc, qu, st] = ['percent', 'quota', 'seats'].map(line);
+  let raw = data.lcRes.head.map((h, i) => [h, pc[i], qu[i], st[i]]).slice(1).filter(r => r[0] && (r[1] || r[2] || r[3]));
+  if (!raw.length) raw = data.lc.filter(r => r[0] && (r[1] || r[2] || r[3]));
+  const rows = raw.map(r => {
     const v = pct(r[1]), q = r[2] ? num(r[2]) : (v || 0) / QUOTA;
     return { name: r[0], v, q, seats: num(r[3]) };
-  });
+  }).sort((a, b) => b.q - a.q);
   const won = sumSeats(rows);
   const groups = Object.entries(CFG.COUNCIL_CARRYOVER).map(([n, s]) => group(n, s, true))
     .concat(rows.filter(r => r.seats).map(r => group(r.name, r.seats)));
@@ -407,7 +417,7 @@ function drawCouncil() {
     const id = partyOf(h).id, joint = id === 'LIB' || id === 'NAT';
     /* a joint ticket split over two columns has no single order, so nothing is shaded */
     const split = joint && col('Liberals').length && col('Nationals').length;
-    const row = rows.find(r => { const p = partyOf(r.name).id; return joint ? p === 'LIB' || p === 'NAT' : r.name.toLowerCase() === h.toLowerCase(); });
+    const row = rows.find(r => { const p = partyOf(r.name).id; return joint ? p === 'LIB' || p === 'NAT' : partyOf(r.name).name === partyOf(h).name; });
     const n = row && !split ? row.seats : 0;
     return `<div><h3 style="border-color:${colour(h)}">${esc(h)}</h3><ol>` + col(h).map((c, i) => `<li class="${i < n ? 'in' : ''}">${esc(displayName(c))}</li>`).join('') + '</ol></div>';
   }).join('') || '<div class="wait">No candidates entered yet</div>';
@@ -432,13 +442,13 @@ function fillSeats() {
 async function load() {
   if (!CFG.SHEET_ID) { $('error').textContent = 'No sheet connected. Add SHEET_ID in config-nsw.js, or add ?sheet=YOUR_SHEET_ID to the address.'; $('status').textContent = 'Not connected'; return; }
   try {
-    const [stamp, laC, la, lcC, lc, res, cands, lcCands] = await Promise.all([
-      read('Control', 'B4:B4'), read('Control', 'B10:B10'), read('Control', 'A13:C17'), read('Control', 'B20:B20'), read('Control', 'A22:D32'),
+    const [stamp, laC, la, lcC, lc, lcRes, res, cands, lcCands] = await Promise.all([
+      read('Control', 'B4:B4'), read('Control', 'B10:B10'), read('Control', 'A13:C17'), read('Control', 'B20:B20'), read('Control', 'A22:D32'), read('CouncilResults'),
       read('AssemblyResults'), read('AssemblyCandidates'), read('Council Candidates')]);
     if (!res.head.includes('Seat')) throw new Error('AssemblyResults needs a "Seat" heading in row 1.');
     const first = r => (r[0] || [])[0] || '';
     const seats = res.rows.map(r => Object.fromEntries(res.head.map((h, i) => [h, r[i]])));
-    data = { stamp: first(stamp), laCounted: first(laC), la, lcCounted: first(lcC), lc, heads: res.head, seats, cands, lcCands };
+    data = { stamp: first(stamp), laCounted: first(laC), la, lcCounted: first(lcC), lc, lcRes, heads: res.head, seats, cands, lcCands };
     $('error').textContent = '';
     fillSeats(); draw();
     $('live').classList.remove('off');
