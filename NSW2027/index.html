@@ -154,6 +154,10 @@
   .lists ol { margin: 0; padding-left: 24px; }
   .lists li.in { font-weight: 800; background: var(--row); }
   @media (max-width: 860px) { .qrow { grid-template-columns: 1fr 70px 60px 30px; gap: 8px; } .qtrack { grid-column: 1 / -1; grid-row: 2; } }
+  .lctable { width: 100%; max-width: 640px; border-collapse: collapse; font-weight: 800; font-variant-numeric: tabular-nums; }
+  .lctable th, .lctable td { padding: 7px 6px; border-bottom: 1px solid var(--line); text-align: center; }
+  .lctable tr > :first-child { text-align: left; text-transform: uppercase; }
+  .lctable i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 8px; }
 </style>
 </head>
 <body>
@@ -394,11 +398,12 @@ function drawSeat() {
 }
 
 function drawCouncil() {
+  const d = data || { lc: [], lcRes: { head: [], rows: [] }, lcCands: { head: [], rows: [] } };   // continuing seats show before the sheet loads
   /* CouncilResults has a column per party and Percent / Quota / Seats rows; Control is the fallback while it is empty */
-  const line = label => data.lcRes.rows.find(r => r[0].toLowerCase() === label) || [];
+  const line = label => d.lcRes.rows.find(r => r[0].toLowerCase() === label) || [];
   const [pc, qu, st] = ['percent', 'quota', 'seats'].map(line);
-  let raw = data.lcRes.head.map((h, i) => [h, pc[i], qu[i], st[i]]).slice(1).filter(r => r[0] && (r[1] || r[2] || r[3]));
-  if (!raw.length) raw = data.lc.filter(r => r[0] && (r[1] || r[2] || r[3]));
+  let raw = d.lcRes.head.map((h, i) => [h, pc[i], qu[i], st[i]]).slice(1).filter(r => r[0] && (r[1] || r[2] || r[3]));
+  if (!raw.length) raw = d.lc.filter(r => r[0] && (r[1] || r[2] || r[3]));
   const rows = raw.map(r => {
     const v = pct(r[1]), q = r[2] ? num(r[2]) : (v || 0) / QUOTA;
     return { name: r[0], v, q, seats: num(r[3]) };
@@ -407,13 +412,20 @@ function drawCouncil() {
   const groups = Object.entries(CFG.COUNCIL_CARRYOVER).map(([n, s]) => group(n, s, true))
     .concat(rows.filter(r => r.seats).map(r => group(r.name, r.seats)));
   const totals = drawChamber('lc-parl', 'lc-legend', LC_SEATS, groups, won, `of ${LC_UP} new seats called`);
+  const split = new Map([...totals.keys()].filter(n => n !== 'Undecided').map(n => [n, [0, 0]]));
+  groups.forEach(g => { if (g.seats > 0) split.get(g.name)[g.hollow ? 0 : 1] += g.seats; });
+  const kept = sumSeats(groups.filter(g => g.hollow));
+  $('lc-legend').innerHTML = '<table class="lctable"><tr><th>Party</th><th>Continuing</th><th>New seats won</th><th>Total</th></tr>' +
+    [...split].sort((x, y) => y[1][0] + y[1][1] - x[1][0] - x[1][1]).map(([n, [k, w]]) =>
+      `<tr><td><i style="background:${totals.get(n).col}"></i>${esc(n)}</td><td>${k}</td><td>${w}</td><td>${k + w}</td></tr>`).join('') +
+    `<tr><th>Total</th><th>${kept}</th><th>${won}</th><th>${kept + won}</th></tr></table>`;
   $('lc-maj').innerHTML = majorityText(totals, LC_MAJ);
   const max = Math.max(8, Math.ceil(Math.max(0, ...rows.map(r => r.q))));
   $('lc-rows').innerHTML = rows.map(r => `<div class="qrow"><span class="nm" style="color:${colour(r.name)}">${esc(r.name)}</span>` +
     `<div class="qtrack" style="--q:${100 / max}%"><i style="width:${r.q / max * 100}%;background:${colour(r.name)}"></i></div>` +
     `<span>${fmt(r.v)}</span><span>${r.v >= 0 || r.q ? r.q.toFixed(2) : '–'}</span><span>${r.seats || '–'}</span></div>`).join('') || '<div class="wait">Awaiting first results</div>';
-  const col = h => data.lcCands.rows.map(r => r[data.lcCands.head.indexOf(h)]).filter(Boolean);
-  $('lc-lists').innerHTML = data.lcCands.head.filter(h => h && col(h).length).map(h => {
+  const col = h => d.lcCands.rows.map(r => r[d.lcCands.head.indexOf(h)]).filter(Boolean);
+  $('lc-lists').innerHTML = d.lcCands.head.filter(h => h && col(h).length).map(h => {
     const id = partyOf(h).id, joint = id === 'LIB' || id === 'NAT';
     /* a joint ticket split over two columns has no single order, so nothing is shaded */
     const split = joint && col('Liberals').length && col('Nationals').length;
@@ -421,7 +433,7 @@ function drawCouncil() {
     const n = row && !split ? row.seats : 0;
     return `<div><h3 style="border-color:${colour(h)}">${esc(h)}</h3><ol>` + col(h).map((c, i) => `<li class="${i < n ? 'in' : ''}">${esc(displayName(c))}</li>`).join('') + '</ol></div>';
   }).join('') || '<div class="wait">No candidates entered yet</div>';
-  tiles(data.lcCounted, won, LC_UP);
+  if (data) tiles(data.lcCounted, won, LC_UP);
 }
 
 const house = () => (location.hash === '#council' ? 'council' : 'assembly');
@@ -430,8 +442,7 @@ function draw() {
   $('assembly').hidden = h !== 'assembly';
   $('council').hidden = h !== 'council';
   document.querySelectorAll('[data-house]').forEach(b => b.setAttribute('aria-selected', b.dataset.house === h));
-  if (!data) return;
-  if (h === 'council') drawCouncil(); else { drawAssembly(); drawSeat(); }
+  if (h === 'council') drawCouncil(); else if (data) { drawAssembly(); drawSeat(); }
 }
 function fillSeats() {
   const sel = $('seat'), names = data.seats.map(r => r.Seat).filter(Boolean).sort((a, b) => a.localeCompare(b));
@@ -440,7 +451,7 @@ function fillSeats() {
   sel.value = names.includes(want) ? want : names[0] || '';
 }
 async function load() {
-  if (!CFG.SHEET_ID) { $('error').textContent = 'No sheet connected. Add SHEET_ID in config-nsw.js, or add ?sheet=YOUR_SHEET_ID to the address.'; $('status').textContent = 'Not connected'; return; }
+  if (!CFG.SHEET_ID) { $('error').textContent = 'No sheet connected. Add SHEET_ID in config.js, or add ?sheet=YOUR_SHEET_ID to the address.'; $('status').textContent = 'Not connected'; return; }
   try {
     const [stamp, laC, la, lcC, lc, lcRes, res, cands, lcCands] = await Promise.all([
       read('Control', 'B4:B4'), read('Control', 'B10:B10'), read('Control', 'A13:C17'), read('Control', 'B20:B20'), read('Control', 'A22:D32'), read('CouncilResults'),
